@@ -15,6 +15,20 @@ if str(PROJECT_ROOT) not in sys.path:
 import pandas as pd
 import streamlit as st
 
+# Plain `streamlit run` can start another installation's Streamlit (e.g.
+# Anaconda's), whose Python lacks this project's libraries.
+try:
+    from google import genai  # noqa: F401
+except ImportError:
+    st.error(
+        "SmartTimeTable was started with a Python that does not have the "
+        f"project's libraries ({sys.executable}).\n\n"
+        "Stop this server (Ctrl + C in its terminal) and start the app from "
+        "the project folder with:\n\n"
+        "`.venv\\Scripts\\python.exe -m streamlit run app/streamlit_app.py`"
+    )
+    st.stop()
+
 from app.genai_assistant import (
     AI_UNAVAILABLE_MESSAGE,
     create_chat_session,
