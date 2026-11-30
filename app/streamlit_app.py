@@ -131,7 +131,7 @@ with st.sidebar:
 
     st.divider()
 
-    if st.button("🗑️ Clear conversation", use_container_width=True):
+    if st.button("🗑️ Clear conversation", width="stretch"):
         st.session_state.messages = []
         st.session_state.chat_session = create_chat_session()
         st.rerun()
@@ -197,7 +197,7 @@ if page == "Chat Assistant":
         if columns[index % 2].button(
             example,
             key=f"example_{index}",
-            use_container_width=True,
+            width="stretch",
         ):
             st.session_state.pending_question = example
 
@@ -287,7 +287,7 @@ elif page == "Upload Timetable":
             st.image(
                 uploaded_file,
                 caption="Uploaded timetable",
-                use_container_width=True,
+                width="stretch",
             )
 
         file_bytes = uploaded_file.getvalue()
