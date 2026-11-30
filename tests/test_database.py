@@ -1,8 +1,6 @@
 
 import sqlite3
 
-import sqlite3
-
 import pytest
 
 from app.database import db
@@ -161,7 +159,7 @@ def test_old_schema_migration_preserves_rows_constraints_and_objects(
     monkeypatch.setattr(db, "DB_PATH", database_path)
     monkeypatch.setattr(db, "DATA_DIR", tmp_path)
 
-    with sqlite3.connect(database_path) as connection:
+    with db.get_connection() as connection:
         connection.executescript("""
             CREATE TABLE timetable_entries (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -312,3 +310,11 @@ def test_old_schema_migration_preserves_rows_constraints_and_objects(
             )
 
     assert db.get_all_entries()[0]["id"] == 41
+
+
+def test_connection_closes_after_with_block(tmp_path, monkeypatch):
+    monkeypatch.setattr(db, "DB_PATH", tmp_path / "closing.db")
+    with db.get_connection() as connection:
+        connection.execute("SELECT 1")
+    with pytest.raises(sqlite3.ProgrammingError):
+        connection.execute("SELECT 1")

@@ -151,17 +151,16 @@ def generate_content_with_retry(
     config,
     max_attempts=5,
     model=None,
+    retryable_codes=(429, 500, 502, 503, 504),
 ):
     """
     Call Gemini and retry temporary API failures.
 
-    Retries HTTP 429, 500, 502, 503 and 504 errors, waiting as long as a
-    rate-limit response asks (the free tier allows ~5 requests a minute),
-    and brief network drops. A used-up daily quota is raised at once as
-    GeminiQuotaError.
+    Retries HTTP 429, 500, 502, 503 and 504 errors (or ``retryable_codes``),
+    waiting as long as a rate-limit response asks (the free tier allows ~5
+    requests a minute), and brief network drops. A used-up daily quota is
+    raised at once as GeminiQuotaError.
     """
-
-    retryable_codes = (429, 500, 502, 503, 504)
 
     for attempt in range(1, max_attempts + 1):
 
@@ -263,13 +262,19 @@ def gemini_vision_client(
         else None
     )
 
-    def call(model, max_attempts=5):
+    # A 504 means Gemini already worked on the page for the whole timeout
+    # (up to 3 minutes); with a fallback, switch at once instead of waiting
+    # that long again.
+    primary_retryable = (429, 500, 502, 503) if fallback else (429, 500, 502, 503, 504)
+
+    def call(model, max_attempts=5, retryable_codes=(429, 500, 502, 503, 504)):
         try:
             return generate_content_with_retry(
                 contents=contents,
                 config=config,
                 max_attempts=max_attempts,
                 model=model,
+                retryable_codes=retryable_codes,
             )
         except APIError as error:
             # Some models reject a thinking level ("MINIMAL is not
@@ -282,10 +287,15 @@ def gemini_vision_client(
                 config=config.model_copy(update={"thinking_config": None}),
                 max_attempts=max_attempts,
                 model=model,
+                retryable_codes=retryable_codes,
             )
 
     try:
-        response = call(VISION_MODEL, max_attempts=3 if fallback else 5)
+        response = call(
+            VISION_MODEL,
+            max_attempts=3 if fallback else 5,
+            retryable_codes=primary_retryable,
+        )
     except APIError as error:
         if not fallback or error.code not in (500, 502, 503, 504):
             raise

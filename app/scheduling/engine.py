@@ -2,6 +2,7 @@
 import re
 
 from app.database.db import CHOICE_TYPES, get_connection
+from app.ingestion.timetable_validator import special_entry_type
 
 # A booking may name several rooms: "AB 701 & AB702", "CSE LAB4, CSE LAB2".
 _ROOM_SEPARATORS = re.compile(r"\s*[&,/;+]\s*")
@@ -227,9 +228,18 @@ def detect_conflicts(day=None, include_needs_review=False):
                 )
 
     entries = [dict(row) for row in rows]
+    # Older approved rows may say "elective" for an institutional open
+    # elective, so read the session type from the text as well.
+    session_types = {
+        entry["id"]: special_entry_type(
+            entry.get("subject"), entry.get("course_abbrev")
+        ) or entry.get("entry_type")
+        for entry in entries
+    }
     teacher_tokens = {
-        entry["id"]: associations.get(entry["id"]) or (
-            _teacher_tokens(entry.get("teacher_name"))
+        entry["id"]: set() if session_types[entry["id"]] == "open_elective" else (
+            associations.get(entry["id"])
+            or _teacher_tokens(entry.get("teacher_name"))
         )
         for entry in entries
     }
@@ -268,6 +278,13 @@ def detect_conflicts(day=None, include_needs_review=False):
             ):
                 continue
 
+            first_type = session_types[first["id"]]
+            second_type = session_types[second["id"]]
+            # One lateral-entry class is shared by every section, so the
+            # sections' copies of it are the same session.
+            if first_type == second_type == "lateral_entry":
+                continue
+
             reasons = []
 
             if teacher_tokens[first["id"]] & teacher_tokens[second["id"]]:
@@ -275,7 +292,7 @@ def detect_conflicts(day=None, include_needs_review=False):
 
             first_class = _identity_value(first.get("class_name"))
             second_class = _identity_value(second.get("class_name"))
-            types = {first.get("entry_type"), second.get("entry_type")}
+            types = {first_type, second_type}
             students_choose = (
                 types <= CHOICE_TYPES or "lateral_entry" in types
             )
@@ -288,8 +305,13 @@ def detect_conflicts(day=None, include_needs_review=False):
             ):
                 reasons.append("class")
 
-            first_rooms = {room_key(r) for r in split_rooms(first.get("room"))}
-            second_rooms = {room_key(r) for r in split_rooms(second.get("room"))}
+            # Open-elective students go to many different rooms.
+            first_rooms = set() if first_type == "open_elective" else {
+                room_key(r) for r in split_rooms(first.get("room"))
+            }
+            second_rooms = set() if second_type == "open_elective" else {
+                room_key(r) for r in split_rooms(second.get("room"))
+            }
             if first_rooms & second_rooms - {"", "none", "null", "unknown"}:
                 reasons.append("room")
 
@@ -312,6 +334,15 @@ def _identity_value(value):
     return value.casefold()
 
 
+# Stand-ins for "someone not yet named"; several sections sharing one is
+# not the same person teaching two classes.
+_PLACEHOLDER_TEACHERS = {
+    "industryexpert", "industryexperts", "expert", "guestfaculty",
+    "guestlecturer", "visitingfaculty", "faculty", "staff", "tba", "tbd",
+    "tobeannounced", "tobedecided",
+}
+
+
 def _teacher_tokens(teacher_name, initials=None):
     return {
         token
@@ -320,6 +351,7 @@ def _teacher_tokens(teacher_name, initials=None):
             _identity_value(initials),
         )
         if token is not None
+        and re.sub(r"[^a-z]", "", token) not in _PLACEHOLDER_TEACHERS
     }
 
 

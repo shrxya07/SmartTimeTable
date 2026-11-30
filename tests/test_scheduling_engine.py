@@ -484,3 +484,62 @@ def test_elective_options_and_lateral_entry_are_not_class_clashes(tmp_path, monk
         })
     from app.scheduling.engine import detect_conflicts
     assert detect_conflicts(day="Thursday") == []
+
+
+def test_lateral_entry_shared_by_sections_is_not_a_room_clash(test_database):
+    for section in ("3A", "3B", "3C"):
+        add_entry(
+            teacher=None, subject="AM31 (Lateral Entry)", class_name=section,
+            day="Friday", start="13:45", end="16:30", room="AB 701 & AB702",
+            entry_type="lateral_entry", timetable_id=f"tt_{section}",
+        )
+
+    assert detect_conflicts() == []
+
+
+def test_open_elective_labelled_elective_has_no_teacher_or_room_clash(test_database):
+    add_entry(
+        teacher="BRUNDA G", subject="INSTITUTIONAL OPEN ELECTIVE",
+        class_name="7A", room="CSE LAB3", entry_type="elective",
+        timetable_id="tt_7a",
+    )
+    add_entry(
+        teacher="BRUNDA G", subject="INSTITUTIONAL OPEN ELECTIVE",
+        class_name="7B", room="LHC 513", entry_type="elective",
+        timetable_id="tt_7b",
+    )
+    add_entry(
+        teacher="Dr Mallegowda M", subject="Full Stack Lab", class_name="5B",
+        room="CSE LAB 3", entry_type="lab", timetable_id="tt_5b",
+    )
+
+    assert detect_conflicts() == []
+
+
+def test_placeholder_teacher_is_not_one_person(test_database):
+    for section, room in (("3A", "LHC 301"), ("3B", "LHC 303")):
+        add_entry(
+            teacher="INDUSTRY EXPERT", subject="Skill Lab-II", class_name=section,
+            day="Saturday", room=room, entry_type="lab", timetable_id=f"tt_{section}",
+        )
+
+    assert detect_conflicts() == []
+
+
+def test_shared_lab_teacher_is_still_a_clash(test_database):
+    add_entry(
+        teacher="Dr Devaraju B M", subject="DCN Lab", class_name="5C",
+        room="CSE LAB2", entry_type="lab", timetable_id="tt_5c",
+        teachers=[{"teacher_name": "Dr Devaraju B M", "initials": "DBM"},
+                  {"teacher_name": "Rajesh J", "initials": "RJ"}],
+    )
+    add_entry(
+        teacher="Dr Sangeetha J", subject="Gen AI Lab", class_name="7C",
+        room="CSE LAB 4", entry_type="lab", timetable_id="tt_7c",
+        teachers=[{"teacher_name": "Dr Sangeetha J", "initials": "SJ"},
+                  {"teacher_name": "Rajesh J", "initials": "RJ"}],
+    )
+
+    conflicts = detect_conflicts()
+    assert len(conflicts) == 1
+    assert conflicts[0]["conflict_types"] == ["teacher"]
