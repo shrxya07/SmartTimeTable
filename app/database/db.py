@@ -71,10 +71,24 @@ def _serialize_metadata(value):
     return json.dumps(value, ensure_ascii=False)
 
 
+class _ClosingConnection(sqlite3.Connection):
+    """``with get_connection() as c`` commits or rolls back, then closes.
+
+    sqlite3's own context manager only ends the transaction, so every
+    query used to leave an open connection behind.
+    """
+
+    def __exit__(self, exc_type, exc_value, traceback):
+        try:
+            return super().__exit__(exc_type, exc_value, traceback)
+        finally:
+            self.close()
+
+
 def get_connection():
     """Create a connection to the timetable database."""
     Path(DB_PATH).parent.mkdir(parents=True, exist_ok=True)
-    connection = sqlite3.connect(DB_PATH)
+    connection = sqlite3.connect(DB_PATH, factory=_ClosingConnection)
     connection.row_factory = sqlite3.Row
     connection.execute("PRAGMA foreign_keys = ON")
     return connection
@@ -719,7 +733,7 @@ def delete_timetable(timetable_id):
     with get_connection() as connection:
         connection.execute("BEGIN")
 
-        cursor = connection.execute(
+        connection.execute(
             "DELETE FROM timetable_entries WHERE timetable_id = ?",
             (timetable_id,),
         )
